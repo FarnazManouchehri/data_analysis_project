@@ -1,4 +1,5 @@
-# Phase 1 parameters. Fixed before any modelling; change only with a written reason.
+# Project parameters. Fixed before any modelling; change only with a written reason.
+# Sections up to [forecast] were fixed in Phase 1; [prep] onwards were added in Phase 2.
 
 seed = 7
 
@@ -7,6 +8,7 @@ service = "yellow"
 months = ["2024-01", "2024-02", "2024-03", "2024-04", "2024-05", "2024-06"]
 base_url = "https://d37ci6vzurychx.cloudfront.net/trip-data"
 zone_lookup_url = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv"
+zone_shapes_url = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zones.zip"
 
 [data.sha256]
 "yellow_tripdata_2024-01.parquet" = "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510"
@@ -16,6 +18,7 @@ zone_lookup_url = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.c
 "yellow_tripdata_2024-05.parquet" = "1974230be2b5a3ea92e47b5eb77f32dbf1de896d81ad8df4ab6faba52749ad23"
 "yellow_tripdata_2024-06.parquet" = "677cf14c8347f745b583f012fbdba072334c6c4efa17bfd6a64369f2ba30329c"
 "taxi_zone_lookup.csv" = "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed"
+"taxi_zones.zip" = "f6d711917bb4340f8f644d5366c51665489eb2d426dd1a4a55677721ae5adf17"
 
 [window]
 # Pickups outside [start, end) are treated as clock / file errors.
@@ -42,3 +45,55 @@ target = "pickups"          # trips starting in a zone during one clock hour
 horizon_hours = 24          # forecasts are issued a day ahead
 season_lag_hours = 168      # seasonal-naive baseline: same hour one week earlier
 active_zone_min_daily = 10  # zones with fewer mean daily pickups in train are pooled
+
+[prep]
+# Hour that does not exist on the local clock (spring-forward); structurally missing, not zero.
+dst_gap_hours = ["2024-03-10 02:00"]
+# First hours of the window have no full lag history; feature rows start after this warm-up.
+warmup_hours = 672          # 4 weeks: the longest lag used is 672 h
+night_hours = [22, 23, 0, 1, 2, 3, 4, 5]
+midtown_zone = 161          # Midtown Center: reference point for "distance to the core"
+airport_zones = [1, 132, 138]  # Newark (EWR), JFK, LaGuardia
+
+[patterns]
+k_min = 2
+k_max = 10
+pca_var_kept = 0.90         # clustering runs on the PCs that keep this share of variance
+seeds = 20                  # k-means restarts with different seeds, compared by ARI
+bootstrap_reps = 50         # profiles rebuilt from resampled train weeks
+# Choice rule: among k whose median seed ARI (single-start k-means) AND median bootstrap ARI are
+# both at least this value, take the k with the highest silhouette (ties -> smaller k).
+# Revised once in Phase 2: the first version checked only the bootstrap ARI and picked k = 2,
+# which a single-start run with another seed reproduces with median ARI 0.15 (report, section 6).
+min_stability_ari = 0.80
+day_k_max = 6
+
+[anomaly]
+zone_hour_z = 4.0           # robust z of the log residual against the train profile
+zone_hour_min_abs = 20      # and at least this many pickups away from the profile
+citywide_min_zones = 15     # an hour with at least this many flagged zones is a city-wide event
+
+[patterns.names]
+# Labels given after reading the cluster profiles (clusters are numbered by volume, 1 = busiest).
+zone = { 1 = "Manhattan core and airports", 2 = "Downtown nightlife", 3 = "Residential, outer boroughs" }
+day = { 1 = "weekday shape", 2 = "weekend / holiday shape" }
+
+# ------------------------------------------------------------------ Phase 3: models and evaluation
+[model]
+selection_metric = "MAE"     # chosen before any model was fitted: pickups per zone-hour, same unit as the target
+bootstrap_reps = 2000        # day-block bootstrap: whole days are resampled, never single rows
+rf_seed_checks = 5           # extra random forest fits with other seeds, to size the seed noise
+# Calendar columns that locate a row inside the six-month window; June lies outside the training range.
+drop_features = ["month", "month_sin", "month_cos", "trend_days"]
+volume_tier_edges = [0, 2, 10, 50, 1e9]   # mean hourly pickups per zone in train: quiet / moderate / busy / hub
+time_blocks = { night = [0, 6], morning = [6, 11], midday = [11, 16], evening = [16, 22], late = [22, 24] }
+
+[model.search]
+# Hyperparameters are searched on train -> validation only; the test month is not read during the search.
+ridge_alpha = [0.01, 0.1, 1, 10, 100, 1000]
+poisson_alpha = [0.0001, 0.001, 0.01, 0.1, 1, 10]
+hgb_trials = 18
+rf_trials = 8
+rf_trees = 150
+hgb_grid = { objective = ["log1p_l2", "poisson", "l1"], learning_rate = [0.03, 0.06, 0.1], max_iter = [200, 400, 700], max_leaf_nodes = [15, 31, 63, 127], min_samples_leaf = [20, 60, 150], l2 = [0.0, 1.0, 10.0] }
+rf_grid = { target = ["raw", "log1p"], min_samples_leaf = [3, 10, 30], max_features = [0.33, 0.6, 1.0], max_samples = [0.2, 0.4] }

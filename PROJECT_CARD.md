@@ -2,7 +2,7 @@
 
 - **Student:** Farnaz Haj-Manouchehri (فرناز حاج‌منوچهری), ID 401100111
 - **Course:** Data Analysis, Fall 1405 — **Track A: NYC TLC Trip Record Data**
-- **Phase:** 1 (fixed 2026-11-02)
+- **Phase:** 1 (fixed 2026-11-02); Phase 3 update at the end of this file
 
 | # | Item | Decision |
 |---|---|---|
@@ -20,3 +20,10 @@
 | 12 | Unsupervised component | k-means / hierarchical clustering of zones on normalised 168-hour weekly profiles (silhouette + seed/subsample stability), PCA for visualisation, clustering of days to isolate holidays and anomalies. |
 | 13 | Track-specific advanced part | Time series and events: day-ahead forecasting with rolling-origin evaluation, residual-based anomaly detection (separating data errors from real events using a holiday calendar and NOAA weather), drift analysis from valid to test. |
 | 14 | Ethics, privacy, bias | Re-identification risk of rare zone pairs plus exact times → publish aggregates only and suppress cells < 10 trips. Coverage bias: yellow cabs are Manhattan-centric; the model must not be used to justify withdrawing service from outer boroughs. Realised ≠ true demand (supply feedback loop). Not a tool to monitor or penalise drivers. Associations are not causal claims. |
+
+## Phase 3 update (items above are the Phase 1 decisions and are left as written)
+- **Metric:** selection metric is MAE (same ranking as WAPE on a fixed evaluation set), fixed in `params.toml` before fitting; RMSE, R², WAPE and bias are reported too, with day-block bootstrap intervals.
+- **Models compared:** five baselines (zone mean, lag 24, lag 168, 4-week same-weekday mean, zone x weekday x hour profile), ridge, Poisson regression, random forest, gradient boosting, and their equal-weight blend.
+- **Evaluation actually run:** two forecast origins (end of April -> May, end of May -> June). The "rolling-origin" plan in item 13 was cut back, because zone statistics and cluster labels were built from January-April and earlier origins would leak them.
+- **Not done in Phase 3:** weather data, anomaly/event attribution beyond hypotheses, prediction intervals.
+- **Result in one line:** the selected gradient-boosting model beats the strongest baseline by about 5% MAE on the locked June month; linear models do not beat it.

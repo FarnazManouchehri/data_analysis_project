@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.egg-info/
+tlc/downloads/
+tlc/derived/
+writeup/_html/
+.DS_Store
